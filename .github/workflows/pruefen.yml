@@ -1,0 +1,44 @@
+name: Statusprüfung
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: 'Nur eine Probemeldung als Issue anlegen und wieder schließen'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+# Immer nur ein Lauf: Jeder schreibt eine Zeile in dieselbe Datei.
+concurrency:
+  group: statuspruefung
+  cancel-in-progress: false
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prüfen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS_PROBE: ${{ inputs.probe && '1' || '' }}
+        run: bash pruefe.sh
+      # Auch wenn die Meldung scheitert: Die Messung ist geschrieben und gehört ins Repository.
+      - name: Messung ablegen
+        if: ${{ !cancelled() && !inputs.probe }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add messung
+          git commit -q -m "Messung $(date -u +%FT%RZ)"
+          git push -q || { git pull -q --rebase && git push -q; }
+      - name: Auswertung
+        if: ${{ !cancelled() && !inputs.probe }}
+        run: bash auswerten.sh >> "$GITHUB_STEP_SUMMARY"
